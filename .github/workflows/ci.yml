@@ -1,0 +1,34 @@
+name: ci
+on:
+  push:
+    branches: [master]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell syntax and shellcheck (errors)
+        run: |
+          files=$(git ls-files "*.sh")
+          for f in $files; do bash -n "$f"; done
+          shellcheck -S error $files
+      - name: JSON parses
+        run: for f in $(git ls-files "*.json"); do python3 -m json.tool "$f" > /dev/null; done
+      - name: Every plugin source resolves
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          bad = 0
+          for p in json.load(open('.claude-plugin/marketplace.json'))['plugins']:
+              s = p['source']
+              if isinstance(s, str):
+                  ok = os.path.isdir(s)
+              else:
+                  ok = subprocess.run(['git', 'ls-remote', '--exit-code', s['url'], s.get('ref', 'HEAD')], capture_output=True).returncode == 0
+              print(('ok   ' if ok else 'FAIL ') + p['name'])
+              bad += not ok
+          sys.exit(bad)
+          PY
